@@ -1,0 +1,83 @@
+<!-- Claude - index.html che apre il file più recente di una cartella del repository GitHub | Versione V_001 - 14/12/2026 22:40 -->
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ultimo documento</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #eef4fb; color: #243a56; font: 1.1rem/1.6 "Century Gothic", system-ui, sans-serif; }
+    main { background: #d9e8fb; border-radius: 14px; padding: 28px; margin: 16px; max-width: 420px; text-align: center; overflow-wrap: anywhere; }
+    a { color: #2f5d96; font-weight: bold; }
+  </style>
+</head>
+<body>
+<main>
+  <p id="stato" role="status">Cerco il file più recente…</p>
+  <noscript>Attiva JavaScript per aprire il documento.</noscript>
+</main>
+
+<script>
+// ===== CONFIGURAZIONE =====
+const CARTELLA = "documenti";   // nome della cartella ("" = cartella principale)
+const ESTENSIONI = ["html", "htm", "pdf"];
+const UTENTE = "";              // vuoto = rilevato da nomeutente.github.io
+const REPO = "";                // vuoto = rilevato dall'indirizzo
+// ==========================
+
+const stato = document.getElementById("stato");
+
+async function api(url) {
+  const r = await fetch(url, { headers: { Accept: "application/vnd.github+json" } });
+  if (r.status === 403 || r.status === 429) throw new Error("Troppe richieste a GitHub: riprova tra un’ora.");
+  if (r.status === 404) throw new Error("Repository o cartella non trovati (il repository deve essere pubblico).");
+  if (!r.ok) throw new Error("Errore di GitHub: " + r.status);
+  return r.json();
+}
+
+function valido(percorso) {
+  const prefisso = CARTELLA ? CARTELLA + "/" : "";
+  if (!percorso.startsWith(prefisso)) return false;
+  const nome = percorso.slice(prefisso.length);
+  if (nome.includes("/") || /^[._]/.test(nome) || nome.toLowerCase() === "index.html") return false;
+  return ESTENSIONI.includes(nome.split(".").pop().toLowerCase());
+}
+
+async function avvia() {
+  const utente = UTENTE || location.hostname.split(".")[0];
+  const repo = REPO || location.pathname.split("/").filter(p => p && p !== "index.html")[0]
+               || utente + ".github.io";
+  const base = `https://api.github.com/repos/${utente}/${repo}`;
+  const cartella = CARTELLA.split("/").map(encodeURIComponent).join("/");
+
+  const elenco = await api(`${base}/contents/${cartella}`);
+  const presenti = new Set(elenco.filter(f => f.type === "file" && valido(f.path)).map(f => f.path));
+  if (!presenti.size) throw new Error("Nessun documento nella cartella.");
+
+  // Dal caricamento più nuovo al più vecchio
+  const commit = await api(`${base}/commits?per_page=20&path=${encodeURIComponent(CARTELLA)}`);
+  for (const c of commit) {
+    const dettaglio = await api(`${base}/commits/${c.sha}`);
+    const trovati = dettaglio.files
+      .map(f => f.filename)
+      .filter(f => presenti.has(f))
+      .sort((a, b) => b.localeCompare(a, "it", { numeric: true }));
+    if (trovati.length) return apri(trovati[0], utente, repo);
+  }
+  throw new Error("Non riesco a stabilire il file più recente.");
+}
+
+function apri(percorso, utente, repo) {
+  const radice = repo.toLowerCase() === (utente + ".github.io").toLowerCase() ? "/" : `/${repo}/`;
+  const indirizzo = radice + percorso.split("/").map(encodeURIComponent).join("/");
+  const link = document.createElement("a");
+  link.href = indirizzo;
+  link.textContent = "Apri " + percorso.split("/").pop();
+  stato.replaceChildren(link);
+  location.replace(indirizzo);
+}
+
+avvia().catch(e => { stato.textContent = e.message; });
+</script>
+</body>
+</html>
